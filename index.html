@@ -89,12 +89,19 @@
     }
   </style>
   <!-- Global site tag (gtag.js) - Google Analytics -->
-  <script async src="https://www.googletagmanager.com/gtag/js?id=G-JC2SXHE7WL"></script>
   <script>
     (function(){
       const id = "G-JC2SXHE7WL";
+      const host = location.hostname;
+      if (host !== "colyseus.io" && !host.endsWith(".colyseus.io")) return; // forks and mirrors carry this tag otherwise
+
+      const script = document.createElement("script");
+      script.async = true;
+      script.src = "https://www.googletagmanager.com/gtag/js?id=" + id;
+      document.head.appendChild(script);
+
       window.dataLayer = window.dataLayer || [];
-      function gtag(){dataLayer.push(arguments);}
+      window.gtag = function(){ window.dataLayer.push(arguments); };
       gtag('js', new Date());
       gtag('config', id);
     })();
