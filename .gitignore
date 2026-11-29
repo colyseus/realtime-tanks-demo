@@ -1,9 +1,25 @@
-logs
+# Node
+node_modules/
+dist/
+build/
 *.log
-pids
-*.pid
-*.seed
-build/Release
-node_modules
+npm-debug.log*
+.npm/
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+
+# Editors / OS
 .DS_Store
-dist
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.swp
+
+# Colyseus loadtest output
+server/loadtest*.log
+
+# Unity rules live in client-unity/.gitignore

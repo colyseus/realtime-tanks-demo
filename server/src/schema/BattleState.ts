@@ -1,4 +1,5 @@
 import { Schema, type, MapSchema, ArraySchema } from "@colyseus/schema";
+import type { Point } from "../game/Pathfinding";
 
 export class TankState extends Schema {
   @type("string") name: string = "guest";
@@ -17,6 +18,8 @@ export class TankState extends Schema {
   radius: number = 0.75;
   dirX: number = 0;
   dirY: number = 0;
+  moveDestination: Point | null = null;
+  movePath: Point[] | null = null;
   shooting: boolean = false;
   reloading: boolean = false;
   lastShot: number = 0;
@@ -29,8 +32,8 @@ export class TankState extends Schema {
   node: any = null;
 
   spawnPosition() {
-    this.x = 2.5 + (this.team % 2) * 35 + Math.floor(Math.random() * 9);
-    this.y = 2.5 + Math.floor(this.team / 2) * 35 + Math.floor(Math.random() * 9);
+    this.x = this.team === 0 ? 15.5 : 41.5;
+    this.y = 17.5 + Math.random() * 1.5;
   }
 }
 
@@ -68,6 +71,26 @@ export class TeamState extends Schema {
   @type("uint8") tanks: number = 0;
 }
 
+export class MinionState extends Schema {
+  @type("uint8") team: number = 0;
+  @type("float32") x: number = 0;
+  @type("float32") y: number = 0;
+  @type("uint8") maxHp: number = 6;
+  @type("uint8") hp: number = this.maxHp;
+  @type("uint8") attacks: number = 0;
+
+  direction: 1 | -1 = 1;
+  nextAttackAt: number = 0;
+}
+
+export class TurretState extends Schema {
+  @type("uint8") team: number = 0;
+  @type("float32") x: number = 0;
+  @type("float32") y: number = 0;
+  @type("uint8") maxHp: number = 30;
+  @type("uint8") hp: number = this.maxHp;
+}
+
 export class BattleState extends Schema {
   @type("uint16") totalScore: number = 0;
   @type("int8") winnerTeam: number = -1;
@@ -75,4 +98,6 @@ export class BattleState extends Schema {
   @type({ map: TankState }) tanks = new MapSchema<TankState>();
   @type({ map: BulletState }) bullets = new MapSchema<BulletState>();
   @type({ map: PickableState }) pickables = new MapSchema<PickableState>();
+  @type({ map: MinionState }) minions = new MapSchema<MinionState>();
+  @type({ map: TurretState }) turrets = new MapSchema<TurretState>();
 }

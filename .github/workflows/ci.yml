@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: Server — typecheck & C# schema sync
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Typecheck
+        run: npx tsc --noEmit
+      - name: C# schema is up to date with server schema
+        run: |
+          npx schema-codegen src/schema/BattleState.ts --csharp --output ../client-unity/Assets/Scripts/Schema/
+          git -C .. add -N client-unity/Assets/Scripts/Schema/
+          if ! git -C .. diff --exit-code -I 'GENERATED USING' --stat -- client-unity/Assets/Scripts/Schema/; then
+            echo "::error::server/src/schema changed but client-unity C# schema was not regenerated. See client-unity/README.md"
+            exit 1
+          fi
+
+  client-web:
+    name: Web client — build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            client-web/package-lock.json
+      # client-web imports schema types from server/, which needs server deps
+      - run: npm ci --no-audit --no-fund
+        working-directory: server
+      - run: npm ci --no-audit --no-fund
+        working-directory: client-web
+      - name: Build
+        run: npm run build
+        working-directory: client-web
+      - name: Typecheck (known issues — see docs/KNOWN-ISSUES.md)
+        run: npx tsc --noEmit
+        working-directory: client-web
+        continue-on-error: true

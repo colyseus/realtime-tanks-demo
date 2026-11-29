@@ -1,38 +1,45 @@
-# Demo: Realtime Tanks Multiplayer
+# Lanefall
 
-![Realtime Tanks Demo](sharing.webp)
+3v3 · 1라인 MOBA. 서버 권위형 실시간 대전 (Colyseus) + Unity 클라이언트.
 
-A multiplayer tank battle game built with [Colyseus](https://colyseus.io/). Multiple frontend implementations share the same authoritative game server.
+> 현재 상태: **Phase 0 (정리 & 기반)** — 기존 탱크 데모 기반 프로토타입을 MOBA 구조로 전환 중.
+> 전체 계획은 [`docs/PLAN.md`](docs/PLAN.md).
 
-> Inspired by the [Tanx](http://playcanv.as/p/aP0oxhUr) from [PlayCanvas](https://playcanvas.com/), by [Max M](https://github.com/Maksims) - Original server sources: [cvan/tanx-1](https://github.com/cvan/tanx-1).
-
-## Project Structure
-
-The `server/` directory contains the shared game server powered by Colyseus 0.17.
-
-| Client | Directory | Rendering | Platforms | Assets | Screenshot |
-|---|---|---|---|---|---|
-| PlayCanvas | [`web-playcanvas/`](web-playcanvas/) | 3D | Web | [Pixel Tank](https://sketchfab.com/3d-models/pixel-tank-d04bf57ee1ae4504856032549bcfd810) by [Firewarden3D](https://sketchfab.com/Firewarden) | ![PlayCanvas](web-playcanvas/screenshot.webp) |
-| GameMaker | [`gamemaker/`](gamemaker/) | 2D | Windows, macOS, Linux, HTML5 | [Kenney Top-Down Tanks](https://kenney.nl/assets/top-down-tanks-redux) (CC0) | ![GameMaker](gamemaker/screenshot.webp) |
-| Godot | [`godot/`](godot/) | 3D | Windows, macOS, Linux, HTML5, iOS, Android | Procedural meshes | ![Godot](godot/screenshot.webp) |
-| Defold | [`defold/`](defold/) | 2D | Windows, macOS, Linux, HTML5, iOS, Android | [Kenney Top-Down Tanks](https://kenney.nl/assets/top-down-tanks-redux) (CC0) | ![Defold](defold/screenshot.webp) |
-| Haxe + Heaps | [`haxe/`](haxe/) | 3D | Web, Native (HL/C) | Procedural meshes | ![Haxe](haxe/screenshot.webp) |
-| Unity | [`unity/`](unity/) | 3D | Windows, macOS, Linux, WebGL, iOS, Android | Procedural primitives | ![Unity](unity/screenshot.webp) |
-| Three.js | [`web-threejs/`](web-threejs/) | 3D | Web | [Pixel Tank](https://sketchfab.com/3d-models/pixel-tank-d04bf57ee1ae4504856032549bcfd810) by [Firewarden3D](https://sketchfab.com/Firewarden) | ![Three.js](web-threejs/screenshot.webp) |
-| Construct 3 | [`construct3/`](construct3/) | 2D | Web | [Kenney Top-Down Tanks](https://kenney.nl/assets/top-down-tanks-redux) (CC0) | ![Construct 3](construct3/screenshot.webp) |
-| MonoGame | [`monogame/`](monogame/) | 2D | Windows, macOS, Linux | Procedural primitives | ![MonoGame](monogame/screenshot.webp) |
-
-## Getting Started
-
-Start the server:
+## 빠른 실행 (macOS)
 
 ```bash
-cd server && npm install
-npm run dev
+./start-game.command
 ```
 
-See each client's README for setup instructions.
+Node.js 24가 필요합니다. 처음 실행하면 패키지를 설치하고 웹 클라이언트를 빌드한 뒤 브라우저를 엽니다.
 
-## License
+## 직접 실행
 
-MIT — See [LICENSE](LICENSE) file.
+```bash
+# 터미널 1 — 서버
+cd server && npm ci && npm run dev
+
+# 터미널 2 — 웹 클라이언트 (디버그용)
+cd client-web && npm ci && npm run dev
+```
+
+## 구조
+
+```
+server/         게임 서버 (Colyseus, TypeScript)
+client-unity/   Unity 6 클라이언트 (본 클라이언트)
+client-web/     Three.js 클라이언트 (동결, 디버그용)
+shared/         공용 데이터 (밸런스, 맵)
+docs/           계획, 작업 흐름, 알려진 문제, 에셋 출처
+AGENTS.md       AI·사람 공통 작업 규칙 (CLAUDE.md가 불러옴)
+```
+
+## 작업 방식
+
+AI 에이전트 여러 개(Claude, Codex)와 같이 개발합니다. 규칙은 [`AGENTS.md`](AGENTS.md), 도구별 역할은 [`docs/WORKFLOW.md`](docs/WORKFLOW.md).
+
+## 라이선스
+
+- 이 리포는 Colyseus "Realtime Tanks" 데모(MIT)의 포크입니다. 쓰지 않는 엔진 데모(Godot, Defold 등)는 지웠고, 커밋 기록에는 남아 있습니다. 원본 고지: [`docs/licenses/realtime-tanks-demo.MIT.txt`](docs/licenses/realtime-tanks-demo.MIT.txt)
+- 이 프로젝트 자체의 라이선스는 아직 정하지 않았습니다 (비공개 리포).
+- 에셋 출처: [`docs/ASSETS.md`](docs/ASSETS.md)

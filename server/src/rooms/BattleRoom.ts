@@ -3,11 +3,14 @@ import {
   BattleState,
   TankState,
   BulletState,
+  MinionState,
   PickableState,
   TeamState,
+  TurretState,
 } from "../schema/BattleState";
 import { World } from "../game/World";
 import { Block } from "../game/Block";
+import { TankNavigation } from "../game/TankNavigation";
 
 // ── Level data ──────────────────────────────────────────────
 export const LEVEL = [
@@ -79,7 +82,21 @@ const INVULN_TIME = 2000;
 const RELOAD_TIME = 400;
 const RECOVERY_DELAY = 3000;
 const RECOVERY_INTERVAL = 1000;
-const WIN_SCORE = 10;
+const TURRET_RADIUS = 0.9;
+
+// Clear east-west corridor above the center walls.
+const MINION_LANE = { y: 15.5, left: 13.5, right: 43.5 };
+const TURRET_SPAWNS = [{ team: 0, x: 13 }, { team: 1, x: 44.6 }];
+const MINION_SPAWNS = [
+  { team: 0, x: 16.5, direction: 1 }, // Red
+  { team: 1, x: 40.5, direction: -1 }, // Blue
+] as const;
+const MINIONS_PER_TEAM = 3;
+const MINION_SPACING = 1.4;
+const MINION_STEP = 0.055;
+const MINION_ATTACK_RANGE = 1.25;
+const MINION_ATTACK_DAMAGE = 2;
+const MINION_ATTACK_COOLDOWN = 1200;
 
 // ── Internal types ─────────────────────────────────────────
 interface PickSpawn {
@@ -98,6 +115,7 @@ export class BattleRoom extends Room {
 
   private world!: World;
   private blocks: Block[] = [];
+  private navigation!: TankNavigation;
   private pickSpawns: PickSpawn[] = [];
   private bulletCounter = 0;
   private pickCounter = 0;
@@ -122,6 +140,7 @@ export class BattleRoom extends Room {
       this.blocks.push(block);
       this.world.add("block", block);
     }
+    this.navigation = new TankNavigation(this.world.width, this.world.height, TANK_RADIUS, this.blocks);
 
     // Pickable spawn points
     this.pickSpawns = PICKABLE_SPAWNS.map((s) => ({
@@ -132,26 +151,39 @@ export class BattleRoom extends Room {
 
     // ── Message handlers ──
     this.onMessage("move", (client, data: { x: number; y: number }) => {
-      const tank = this.state.tanks.get(client.sessionId);
-      if (!tank || tank.deleted) return;
-      if (typeof data?.x === "number" && typeof data?.y === "number") {
-        tank.dirX = data.x;
-        tank.dirY = data.y;
+      const tank = this.getActiveTank(client);
+      if (!tank) return;
+      if (!Number.isFinite(data?.x) || !Number.isFinite(data?.y)) return;
+      tank.dirX = data.x;
+      tank.dirY = data.y;
+      if (data.x !== 0 || data.y !== 0) {
+        tank.moveDestination = null;
+        tank.movePath = null;
       }
     });
 
+    this.onMessage("moveTo", (client, data: { x: number; y: number }) => {
+      const tank = this.getActiveTank(client);
+      if (!tank || tank.dead || !data) return;
+      const destination = this.navigation.destination(data.x, data.y);
+      if (!destination) return;
+
+      // Plan once per tick even if several clicks arrive before the simulation runs.
+      tank.moveDestination = destination;
+      tank.dirX = 0;
+      tank.dirY = 0;
+    });
+
     this.onMessage("target", (client, angle: number) => {
-      const tank = this.state.tanks.get(client.sessionId);
-      if (!tank || tank.deleted) return;
-      if (typeof angle === "number") {
+      const tank = this.getActiveTank(client);
+      if (tank && Number.isFinite(angle)) {
         tank.angle = angle;
       }
     });
 
     this.onMessage("shoot", (client, shooting: boolean) => {
-      const tank = this.state.tanks.get(client.sessionId);
-      if (!tank || tank.deleted || tank.dead) return;
-      tank.shooting = !!shooting;
+      const tank = this.getActiveTank(client);
+      if (tank && !tank.dead) tank.shooting = !!shooting;
     });
 
     this.onMessage("name", (client, name: string) => {
@@ -161,20 +193,28 @@ export class BattleRoom extends Room {
       }
     });
 
+    for (const { team, x } of TURRET_SPAWNS) {
+      const turret = new TurretState();
+      turret.team = team;
+      turret.x = x;
+      turret.y = MINION_LANE.y;
+      this.state.turrets.set(String(team), turret);
+    }
+    this.spawnMinions();
+
     // Game loop at 20 FPS
     this.setSimulationInterval(() => this.update(), 1000 / 20);
   }
 
   // ── Join / Leave ──────────────────────────────────────────
   onJoin(client: Client) {
-    const teamId = this.pickWeakestTeam();
+    const teamId = this.state.teams[0].tanks <= this.state.teams[1].tanks ? 0 : 1;
     this.state.teams[teamId].tanks++;
 
     const tank = new TankState();
     tank.sessionId = client.sessionId;
     tank.team = teamId;
-    tank.dead = true;
-    tank.died = Date.now();
+    tank.dead = false;
     tank.respawned = Date.now();
     tank.spawnPosition();
 
@@ -192,44 +232,118 @@ export class BattleRoom extends Room {
   }
 
   // ── Helpers ───────────────────────────────────────────────
-  private pickWeakestTeam(): number {
-    let candidates = this.state.teams
-      .map((t, i) => ({ id: i, tanks: t.tanks, score: t.score }))
-      .filter((t) => t.tanks < 4);
+  private getActiveTank(client: Client) {
+    const tank = this.state.tanks.get(client.sessionId);
+    return this.state.winnerTeam === -1 && tank && !tank.deleted ? tank : undefined;
+  }
 
-    if (candidates.length === 0) {
-      candidates = this.state.teams.map((t, i) => ({
-        id: i,
-        tanks: t.tanks,
-        score: t.score,
-      }));
+  private moveTank(tank: TankState) {
+    if (tank.moveDestination) {
+      tank.movePath = this.navigation.findPath([tank.x, tank.y], tank.moveDestination);
+      tank.moveDestination = null;
     }
 
-    candidates.sort((a, b) => a.tanks - b.tanks || a.score - b.score);
-    const best = candidates.filter(
-      (c) => c.tanks === candidates[0].tanks && c.score === candidates[0].score
-    );
-    return best[Math.floor(Math.random() * best.length)].id;
+    const path = tank.movePath;
+    if (!path) {
+      const length = Math.hypot(tank.dirX, tank.dirY);
+      if (length > 0) {
+        tank.x += (tank.dirX / length) * TANK_SPEED;
+        tank.y += (tank.dirY / length) * TANK_SPEED;
+      }
+      return;
+    }
+
+    let remaining = TANK_SPEED;
+    while (remaining > 0 && path.length > 0) {
+      const [x, y] = path[0];
+      const dx = x - tank.x;
+      const dy = y - tank.y;
+      const distance = Math.hypot(dx, dy);
+      const step = Math.min(distance, remaining);
+      const nextX = step === distance ? x : tank.x + dx * step / distance;
+      const nextY = step === distance ? y : tank.y + dy * step / distance;
+      if (!this.navigation.canStand(nextX, nextY)) {
+        tank.movePath = null;
+        return;
+      }
+
+      tank.x = nextX;
+      tank.y = nextY;
+      remaining -= step;
+      if (step === distance) path.shift();
+    }
+    if (path.length === 0) tank.movePath = null;
+  }
+
+  private spawnMinions() {
+    for (const { team, x, direction } of MINION_SPAWNS) {
+      for (let i = 0; i < MINIONS_PER_TEAM; i++) {
+        const minion = new MinionState();
+        minion.team = team;
+        minion.x = x - direction * MINION_SPACING * i;
+        minion.y = MINION_LANE.y;
+        minion.direction = direction;
+        this.state.minions.set(`${team}-${i}`, minion);
+      }
+    }
+  }
+
+  private updateMinions(now: number) {
+    if (this.state.minions.size === 0) return;
+
+    const minions = [...this.state.minions.entries()];
+    const positions = new Map<MinionState, number>();
+    const damage = new Map<MinionState, number>();
+
+    // Decide movement and attacks from the same tick positions, then apply both teams' hits.
+    for (const [, minion] of minions) {
+      const target = minions.find(([, other]) =>
+        other.team !== minion.team && Math.abs(other.x - minion.x) <= MINION_ATTACK_RANGE
+      )?.[1];
+
+      if (target) {
+        if (minion.nextAttackAt <= now) {
+          minion.nextAttackAt = now + MINION_ATTACK_COOLDOWN;
+          minion.attacks++;
+          damage.set(target, (damage.get(target) ?? 0) + MINION_ATTACK_DAMAGE);
+        }
+        continue;
+      }
+
+      const { direction } = minion;
+      const end = direction === 1 ? MINION_LANE.right : MINION_LANE.left;
+      let step = Math.min(MINION_STEP, (end - minion.x) * direction);
+      for (const [, ally] of minions) {
+        const gap = (ally.x - minion.x) * direction;
+        if (ally.team === minion.team && gap > 0) {
+          step = Math.min(step, gap - MINION_SPACING);
+        }
+      }
+      if (step > 0) positions.set(minion, minion.x + step * direction);
+    }
+
+    for (const [minion, x] of positions) minion.x = x;
+    for (const [id, minion] of minions) {
+      const hit = damage.get(minion);
+      if (hit === undefined) continue;
+      minion.hp = Math.max(0, minion.hp - hit);
+      if (minion.hp === 0) this.state.minions.delete(id);
+    }
   }
 
   // ── Update loop ───────────────────────────────────────────
   private update() {
+    if (this.state.winnerTeam >= 0) return;
     const now = Date.now();
-    let winner: number | null = null;
+
+    this.updateMinions(now);
 
     // ── Tanks ──
     for (const [sid, tank] of this.state.tanks) {
       if (tank.deleted) continue;
 
       if (!tank.dead) {
-        // Movement
-        const len = Math.sqrt(
-          tank.dirX * tank.dirX + tank.dirY * tank.dirY
-        );
-        if (len > 0) {
-          tank.x += (tank.dirX / len) * TANK_SPEED;
-          tank.y += (tank.dirY / len) * TANK_SPEED;
-        }
+        this.moveTank(tank);
 
         // Reloading
         if (tank.reloading && now - tank.lastShot > RELOAD_TIME) {
@@ -312,6 +426,8 @@ export class BattleRoom extends Room {
           null
         );
       } else {
+        tank.moveDestination = null;
+        tank.movePath = null;
         // Dead — respawn after delay
         if (now - tank.died > RESPAWN_TIME) {
           tank.dead = false;
@@ -425,11 +541,6 @@ export class BattleRoom extends Room {
                 if (tank.hp <= 0) {
                   bullet.ownerTank.score++;
                   this.state.teams[bullet.ownerTank.team].score++;
-                  if (
-                    this.state.teams[bullet.ownerTank.team].score >= WIN_SCORE
-                  ) {
-                    winner = bullet.ownerTank.team;
-                  }
                   this.state.totalScore++;
                   tank.killer = bullet.owner;
                   // Respawn tank
@@ -466,6 +577,20 @@ export class BattleRoom extends Room {
             null
           );
         }
+
+        if (!deleting && !bullet.ownerTank.deleted) {
+          for (const turret of this.state.turrets.values()) {
+            if (turret.team === bullet.ownerTank.team || turret.hp === 0) continue;
+            if (Math.hypot(turret.x - bullet.x, turret.y - bullet.y) > TURRET_RADIUS + BULLET_RADIUS) continue;
+            turret.hp = Math.max(0, turret.hp - bullet.damage);
+            if (turret.hp === 0) {
+              this.finishMatch(bullet.ownerTank.team);
+              return;
+            }
+            deleting = true;
+            break;
+          }
+        }
       }
 
       if (!deleting) {
@@ -483,31 +608,15 @@ export class BattleRoom extends Room {
         this.state.bullets.delete(bid);
       }
     }
+  }
 
-    // ── Winner? ──
-    if (winner !== null) {
-      this.state.winnerTeam = winner;
-
-      // Reset
-      for (let i = 0; i < 4; i++) {
-        this.state.teams[i].score = 0;
-      }
-      for (const [, tank] of this.state.tanks) {
-        tank.score = 0;
-        tank.killer = "";
-        if (!tank.dead) {
-          tank.dead = true;
-          tank.died = now;
-          tank.shooting = false;
-        }
-      }
-      this.state.totalScore = 0;
-
-      // Clear winner after a brief moment (clients can read it)
-      setTimeout(() => {
-        this.state.winnerTeam = -1;
-      }, 3000);
+  private finishMatch(winner: number) {
+    this.state.winnerTeam = winner;
+    for (const bullet of this.state.bullets.values()) {
+      this.world.remove("bullet", bullet);
     }
+    this.state.bullets.clear();
+    void this.lock();
   }
 
   // ── Create bullet ─────────────────────────────────────────

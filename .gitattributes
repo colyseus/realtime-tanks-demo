@@ -1,0 +1,33 @@
+# Line endings
+* text=auto eol=lf
+*.command text eol=lf
+*.sh text eol=lf
+
+# Unity: YAML assets merge as text
+client-unity/**/*.unity    text merge=unityyamlmerge eol=lf
+client-unity/**/*.prefab   text merge=unityyamlmerge eol=lf
+client-unity/**/*.asset    text merge=unityyamlmerge eol=lf
+client-unity/**/*.meta     text eol=lf
+client-unity/**/*.mat      text merge=unityyamlmerge eol=lf
+client-unity/**/*.anim     text merge=unityyamlmerge eol=lf
+client-unity/**/*.controller text merge=unityyamlmerge eol=lf
+
+# Unity: large binaries go to Git LFS (git lfs install once per machine)
+client-unity/**/*.fbx  filter=lfs diff=lfs merge=lfs -text
+client-unity/**/*.glb  filter=lfs diff=lfs merge=lfs -text
+client-unity/**/*.blend filter=lfs diff=lfs merge=lfs -text
+client-unity/**/*.png  filter=lfs diff=lfs merge=lfs -text
+client-unity/**/*.jpg  filter=lfs diff=lfs merge=lfs -text
+client-unity/**/*.psd  filter=lfs diff=lfs merge=lfs -text
+client-unity/**/*.tga  filter=lfs diff=lfs merge=lfs -text
+client-unity/**/*.exr  filter=lfs diff=lfs merge=lfs -text
+client-unity/**/*.wav  filter=lfs diff=lfs merge=lfs -text
+client-unity/**/*.mp3  filter=lfs diff=lfs merge=lfs -text
+client-unity/**/*.ogg  filter=lfs diff=lfs merge=lfs -text
+client-unity/**/*.mp4  filter=lfs diff=lfs merge=lfs -text
+
+# Small web-client assets stay in plain git
+client-web/**/*.glb binary
+client-web/**/*.fbx binary
+client-web/**/*.png binary
+client-web/**/*.webp binary

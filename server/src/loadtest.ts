@@ -1,7 +1,8 @@
-import { Client, Room } from "@colyseus/sdk";
-import { Callbacks } from "@colyseus/sdk";
+import { Callbacks, Client } from "@colyseus/sdk";
 import { cli, Options } from "@colyseus/loadtest";
+import { findGridPath } from "./game/Pathfinding";
 import { LEVEL } from "./rooms/BattleRoom";
+import type { BattleState } from "./schema/BattleState";
 
 // Bot behaviour constants
 const TICK_MS = 100;
@@ -57,13 +58,6 @@ function gridToWorld(gx: number, gy: number): [number, number] {
   return [gx * CELL_SIZE + CELL_SIZE / 2, gy * CELL_SIZE + CELL_SIZE / 2];
 }
 
-// 8-directional neighbors
-const DIRS = [
-  [1, 0], [-1, 0], [0, 1], [0, -1],
-  [1, 1], [1, -1], [-1, 1], [-1, -1],
-];
-const SQRT2 = Math.SQRT2;
-
 // A* pathfinding — returns list of world-space waypoints (excluding start)
 function findPath(fromX: number, fromY: number, toX: number, toY: number): [number, number][] | null {
   const [sx, sy] = worldToGrid(fromX, fromY);
@@ -90,94 +84,8 @@ function findPath(fromX: number, fromY: number, toX: number, toY: number): [numb
     return findPath(fromX, fromY, ...gridToWorld(bestX, bestY));
   }
 
-  // Min-heap using array (simple binary heap by f-score)
-  const gScore = new Map<number, number>();
-  const fScore = new Map<number, number>();
-  const cameFrom = new Map<number, number>();
-
-  const key = (x: number, y: number) => y * GRID_SIZE + x;
-  const heuristic = (x: number, y: number) => {
-    const dx = Math.abs(x - ex), dy = Math.abs(y - ey);
-    return Math.max(dx, dy) + (SQRT2 - 1) * Math.min(dx, dy); // octile distance
-  };
-
-  const startKey = key(sx, sy);
-  const endKey = key(ex, ey);
-  gScore.set(startKey, 0);
-  fScore.set(startKey, heuristic(sx, sy));
-
-  // Simple open set with sorted insertion (fast enough for 48x48 grid)
-  const open: number[] = [startKey];
-  const inOpen = new Set<number>([startKey]);
-  const closed = new Set<number>();
-
-  let iterations = 0;
-  const MAX_ITERATIONS = 2500;
-
-  while (open.length > 0 && iterations++ < MAX_ITERATIONS) {
-    // Find node with lowest f-score
-    let bestIdx = 0;
-    let bestF = fScore.get(open[0])!;
-    for (let i = 1; i < open.length; i++) {
-      const f = fScore.get(open[i])!;
-      if (f < bestF) { bestF = f; bestIdx = i; }
-    }
-
-    const currentKey = open[bestIdx];
-    open[bestIdx] = open[open.length - 1];
-    open.pop();
-    inOpen.delete(currentKey);
-
-    if (currentKey === endKey) {
-      // Reconstruct path
-      const path: [number, number][] = [];
-      let cur = endKey;
-      while (cur !== startKey) {
-        const gx = cur % GRID_SIZE;
-        const gy = (cur - gx) / GRID_SIZE;
-        path.push(gridToWorld(gx, gy));
-        cur = cameFrom.get(cur)!;
-      }
-      path.reverse();
-      return path;
-    }
-
-    closed.add(currentKey);
-    const cx = currentKey % GRID_SIZE;
-    const cy = (currentKey - cx) / GRID_SIZE;
-    const currentG = gScore.get(currentKey)!;
-
-    for (const [ddx, ddy] of DIRS) {
-      const nx = cx + ddx;
-      const ny = cy + ddy;
-      if (isBlocked(nx, ny)) continue;
-
-      // For diagonal moves, check that both adjacent cardinal cells are free
-      if (ddx !== 0 && ddy !== 0) {
-        if (isBlocked(cx + ddx, cy) || isBlocked(cx, cy + ddy)) continue;
-      }
-
-      const nk = key(nx, ny);
-      if (closed.has(nk)) continue;
-
-      const moveCost = (ddx !== 0 && ddy !== 0) ? SQRT2 : 1;
-      const tentativeG = currentG + moveCost;
-
-      const prevG = gScore.get(nk);
-      if (prevG !== undefined && tentativeG >= prevG) continue;
-
-      gScore.set(nk, tentativeG);
-      fScore.set(nk, tentativeG + heuristic(nx, ny));
-      cameFrom.set(nk, currentKey);
-
-      if (!inOpen.has(nk)) {
-        open.push(nk);
-        inOpen.add(nk);
-      }
-    }
-  }
-
-  return null; // no path found
+  return findGridPath(GRID_SIZE, isBlocked, [sx, sy], [ex, ey])
+    ?.map(([x, y]) => gridToWorld(x, y)) ?? null;
 }
 
 // ── Interfaces ──────────────────────────────────────────────
@@ -200,8 +108,8 @@ interface PickableInfo {
 
 async function main(options: Options) {
   const client = new Client(options.endpoint);
-  const room: Room = await client.joinOrCreate(options.roomName);
-  const callbacks = Callbacks.get(room as any);
+  const room = await client.joinOrCreate<BattleState>(options.roomName);
+  const callbacks = Callbacks.get(room);
 
   let myX = 0;
   let myY = 0;
@@ -220,7 +128,7 @@ async function main(options: Options) {
   const pickables = new Map<string, PickableInfo>();
 
   // Track all tanks
-  callbacks.onAdd("tanks", (tank: any, key: string) => {
+  callbacks.onAdd("tanks", (tank, key) => {
     if (key === room.sessionId) {
       myX = tank.x;
       myY = tank.y;
@@ -243,17 +151,17 @@ async function main(options: Options) {
     }
   });
 
-  callbacks.onRemove("tanks", (_tank: any, key: string) => {
+  callbacks.onRemove("tanks", (_tank, key) => {
     enemies.delete(key);
   });
 
   // Track pickables
-  callbacks.onAdd("pickables", (pick: any, key: string) => {
+  callbacks.onAdd("pickables", (pick, key) => {
     const info: PickableInfo = { x: pick.x, y: pick.y, type: pick.type };
     pickables.set(key, info);
   });
 
-  callbacks.onRemove("pickables", (_pick: any, key: string) => {
+  callbacks.onRemove("pickables", (_pick, key) => {
     pickables.delete(key);
   });
 
