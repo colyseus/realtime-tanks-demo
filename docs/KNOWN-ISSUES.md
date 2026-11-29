@@ -9,7 +9,9 @@
   실행·빌드에는 영향 없음. 이전엔 스키마 import 경로가 틀려서 가려져 있었음.
   CI에서는 경고로만 표시 (`continue-on-error`). → Phase 0에서 타입 래퍼로 정리.
 - 서버(`@colyseus/schema` 4.0.19)와 웹 클라(4.0.17)의 스키마 라이브러리 버전이 다름. 웹 클라 tsconfig의 `paths`로 한쪽 사본을 보게 맞춰둠.
-- **배포 설정 불일치**: `server/ecosystem.config.cjs`는 `build/index.js`를 실행하지만 `tsc` 출력은 `dist/`. 또 ESM 출력인데 `package.json`에 `"type"`이 없음. 배포 전에 정리 필요.
+- **배포 빌드가 실행되지 않음** (재현함): `tsc` 출력(`dist/`)을 `node`로 실행하면 `ERR_MODULE_NOT_FOUND`로 죽고, PM2 설정은 없는 `build/index.js`를 가리킴. → [P0-D1](briefs/P0-D1-server-entry-and-deploy.md)
+- **블록 모서리 NaN** (재현함): `Block.collideCircle`이 원 중심이 모서리와 정확히 같을 때 `NaN` 반환. → [P0-A3](briefs/P0-A3-single-damage-path.md)
+- 전체 리뷰와 작업 지시서: [`review/2026-11-29-code-quality.md`](review/2026-11-29-code-quality.md), [`briefs/`](briefs/README.md)
 
 ## Unity 클라이언트
 
